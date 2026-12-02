@@ -1,0 +1,100 @@
+# HP Reverb G2 on Linux
+
+What worked and what did not, measured on one machine, with the log lines that show it.
+
+**Machine:** Debian 13, KDE Plasma 6.3, NVIDIA TITAN Xp (Pascal) on the closed 580.178.04
+driver, SteamVR with the Oasis driver (Steam app 3824490), December 2026.
+
+Setup steps (udev rules, controller pairing) are in the community guides:
+[vronlinux.org WMR page](https://vronlinux.org/docs/hardware/wmr/) and the
+[Oasis wiki](https://github.com/mbucchia/Oasis-Driver-for-Windows-Mixed-Reality/wiki).
+Where this file disagrees with them, it says so.
+
+## SteamVR + Oasis
+
+**Works under KDE Wayland.** KWin leases the headset display: `Acquired drm display!`,
+`Headset is using direct mode` in `vrcompositor.txt`. Headset and controllers are tracked,
+and the runtime's controller models load.
+
+**90 Hz without driver patches.** SteamVR offers 4320x2160 at 90 and 60 Hz and recommends 90;
+an OpenXR app measured 90 headset fps. The guides say NVIDIA holds the G2 to 60 Hz unless the
+*open* kernel modules are patched. That patch cannot apply to Pascal, and the closed 580
+driver did not need it.
+
+**SteamVR 2.18.4 (public) works.** vronlinux.org says Oasis needs the SteamVR beta; it did not.
+
+**SteamVR 2.19.6 (beta) is unstable.** In three hours, `coredumpctl` recorded 12 crashes of
+Steam's web helper, 2 of `vrcompositor` and 2 of `vrserver` (one mid-game). While the web
+helper was in a bad state, Steam's library did not appear in VR and the SteamVR volume slider
+did nothing.
+
+**X11 does not work on NVIDIA** (tested with 2.19.6 only). SteamVR finds no headset display:
+`Looking for direct display through RandR: (nil)`, `... through Vulkan WSI: (nil)`,
+`VRInitError_Compositor_CannotDRMLeaseDisplay`. The driver treats the G2 (`DP-4`) as a desktop
+monitor; `xrandr --output DP-4 --off` and `--set non-desktop 1` do not change that. The Oasis
+wiki recommends X11 and blames Wayland failures on Mesa; its NVIDIA + X11 test was a Samsung
+Odyssey+, not a G2.
+
+**No async reprojection on NVIDIA.** SteamVR turns it off (`Async: Automatically disabled as
+default based on the detected Vulkan environment`). An app below the display rate judders;
+one far above it takes GPU time the compositor needs.
+
+## Setup traps
+
+**OpenXR default runtime.** If the system default is Monado, Proton games start Monado, which
+crashes because SteamVR holds the headset (`LIBUSB_ERROR_BUSY`), and the game reports no
+headset. Make SteamVR the user default:
+
+```sh
+mkdir -p ~/.config/openxr/1
+ln -s ~/.local/share/Steam/steamapps/common/SteamVR/steamxr_linux64.json ~/.config/openxr/1/active_runtime.json
+ln -s ~/.local/share/Steam/steamapps/common/SteamVR/steamxr_linux32.json ~/.config/openxr/1/active_runtime.i686.json
+```
+
+**"SteamVR isn't set as the default OpenXR runtime" keeps coming back.** A false alarm.
+SteamVR runs in Steam's container (pressure-vessel), which mounts an empty tmpfs over
+`~/.config/openxr/1`; the prompt and its button only see that. Games still get SteamVR.
+
+**SteamVR restarts in a loop and ignores Launch.** With SteamVR as the default and unable to
+start fully, Steam's Proton driver check (`d3ddriverquery64.exe`) starts `vrserver` through
+wineopenxr. It waits for a status window that never comes and quits after about 30 s, and
+Steam repeats the check. While that server runs, Steam ignores a SteamVR launch: stop
+`vrserver` and launch straight after.
+
+**Quiet headset audio.** The speakers are a generic "USB Audio" device (Realtek `0bda:4c15`
+behind the headset's hub). Its system volume started at 40% (−24 dB); set it in the desktop
+mixer.
+
+## Monado
+
+**Debian's Monado 25.0.0.** It finds the G2 but fails to create it (`Failed to create WMR HMD
+device`): SLAM tracking wants `libbasalt.so`, which Debian does not ship. With SLAM off it
+drives the display (leased from KWin, 90 fps) with rotation-only tracking, and finds no
+controllers (`Failed to request controller status from HMD`).
+
+```sh
+systemctl --user set-environment WMR_SLAM=FALSE WMR_HANDTRACKING=FALSE
+systemctl --user reset-failed monado.service
+```
+
+**From source, for positional tracking.** [`monado/`](monado/) has a script that runs a
+self-built Monado in place of Debian's socket-activated service. It also has two patches that
+make Monado wait up to 3 s for the controllers when the first status request fails; the
+first also logs failed controller writes. Built
+here, all `RelWithDebInfo` with `XRT_FEATURE_SLAM=ON`:
+
+| Prefix | Source |
+| --- | --- |
+| `prefix` | [Monado](https://gitlab.freedesktop.org/monado/monado) `main` + [mateosss/basalt](https://gitlab.freedesktop.org/mateosss/basalt), patch `wmr-wait-for-controllers.patch` |
+| `prefix-constellation` | [thaytan/monado](https://gitlab.freedesktop.org/thaytan/monado) `dev-constellation-controller-tracking` (controller tracking), patch `wmr-wait-for-controllers-constellation.patch` |
+
+How well either tracks the G2 and its controllers has not been recorded yet. vronlinux.org
+calls the constellation branch's controller tracking "very rough".
+
+## Diagnostics
+
+- SteamVR's frame counts for the running app (presented, dropped, timed out):
+  `LD_LIBRARY_PATH=$D $D/vrcmd --stats`, with `D=~/.local/share/Steam/steamapps/common/SteamVR/bin/linux64`.
+- Logs: `~/.local/share/Steam/logs/` (`vrcompositor.txt`, `vrserver.txt`, and
+  `xrclient_<app>.txt` for each OpenXR app). Crashes: `coredumpctl list`.
+- Which OpenXR runtime a program gets: `XR_LOADER_DEBUG=info`.
