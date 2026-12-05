@@ -39,6 +39,30 @@ Odyssey+, not a G2.
 default based on the detected Vulkan environment`). An app below the display rate judders;
 one far above it takes GPU time the compositor needs.
 
+## Writing an OpenXR app for it (SteamVR, NVIDIA)
+
+Found while building an in-game OpenXR plugin (Besiege VR) against SteamVR 2.18 on the closed
+NVIDIA driver.
+
+**Projection layers are not reprojected.** A projection layer is shown at the current head pose
+whatever pose it was submitted with: eyes frozen on purpose moved with the head. Predicting the
+pose further ahead did not help. An app that cannot hold the display rate gets no rotational
+correction from it.
+
+**Quad layers are placed every display frame.** A quad layer in LOCAL space is drawn where it
+is from the current head pose, so a quad filling the frustum the frame was rendered with gives
+rotation-only reprojection for free. Head translation between render and display is not
+corrected: with a frame shown twice, the world jumps when the head moves.
+
+**16 layers a frame.** `maxLayerCount` is 16 (Monado too). Past it the lowest layers are dropped.
+
+**Quads are drawn from the front only.** Seen from behind, a quad layer is invisible (Monado
+too); turn it round to show a back.
+
+**Render models report every part hidden.** With `XR_EXT_render_model`, SteamVR reported all
+seven parts of the G2 controller model invisible in some scenes; following that visibility
+hid the whole model.
+
 ## Setup traps
 
 **OpenXR default runtime.** If the system default is Monado, Proton games start Monado, which
