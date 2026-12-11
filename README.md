@@ -56,6 +56,10 @@ corrected: with a frame shown twice, the world jumps when the head moves.
 
 **16 layers a frame.** `maxLayerCount` is 16 (Monado too). Past it the lowest layers are dropped.
 
+**Swapchains are capped too.** SteamVR 2.19 refuses `xrCreateSwapchain` with
+`XR_ERROR_LIMIT_REACHED` past some count (Monado did not). An app that makes a swapchain per
+short-lived layer must destroy unused ones as soon as it needs a new one, not on a timer.
+
 **Quads are drawn from the front only.** Seen from behind, a quad layer is invisible (Monado
 too); turn it round to show a back.
 
@@ -88,6 +92,19 @@ Steam repeats the check. While that server runs, Steam ignores a SteamVR launch:
 **Quiet headset audio.** The speakers are a generic "USB Audio" device (Realtek `0bda:4c15`
 behind the headset's hub). Its system volume started at 40% (−24 dB); set it in the desktop
 mixer.
+
+**No panel brightness control.** The G2 exposes no backlight setting to any runtime. SteamVR's
+brightness slider dims only its own environment, not the panels. Monado has a device brightness
+API (`monado-ctl`, libmonado `mnd_root_set_device_brightness`), but its WMR driver does not
+implement it: the only display command it sends is screen on/off (HID report `0x04`).
+Monado's driver sends no backlight command, and none is known; on Windows, WMR offers none either. What remains is the
+picture itself: SteamVR's colour gain (`hmdDisplayColorGainR/G/B` in `steamvr.vrsettings`,
+or OVR Advanced Settings' colour controls), which scales the rendered image in the compositor.
+Below 1.0 it darkens; above 1.0 it brightens mid-tones but clips highlights, and the
+backlight stays as it is. Oasis's own Brightness setting (SteamVR Settings, Windows Mixed
+Reality) is the same kind of thing: its wiki calls it "software gamma correction". The
+headset's HID descriptors declare no brightness report either; the only display controls
+are screen on/off and two fixed 60/90 Hz mode records ([`usb/PROTOCOL.md`](usb/PROTOCOL.md)).
 
 ## Monado
 
@@ -122,3 +139,6 @@ calls the constellation branch's controller tracking "very rough".
 - Logs: `~/.local/share/Steam/logs/` (`vrcompositor.txt`, `vrserver.txt`, and
   `xrclient_<app>.txt` for each OpenXR app). Crashes: `coredumpctl list`.
 - Which OpenXR runtime a program gets: `XR_LOADER_DEBUG=info`.
+- What the headset itself reports (HID descriptors, version and mode records, config block,
+  IMU temperatures, firmware debug text): read-only scripts and findings in
+  [`usb/`](usb/PROTOCOL.md).
