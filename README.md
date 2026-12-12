@@ -67,6 +67,23 @@ too); turn it round to show a back.
 seven parts of the G2 controller model invisible in some scenes; following that visibility
 hid the whole model.
 
+**The menu button may not reach an OpenXR app through Oasis.** An app's suggested binding for
+`/interaction_profiles/hp/mixed_reality_controller` `.../input/menu/click` comes out in SteamVR's
+generated binding file (`~/.local/share/Steam/config/openxr/steam.app.<appid>_hpmotioncontroller_*_binding.json`)
+as `/user/hand/*/input/menu`, but the Oasis driver's controller profile
+(`Oasis Driver for Windows Mixed Reality/resources/input/mixedreality_hpcontroller_profile.json`) names
+that button `/input/application_menu`. The action bound to it never fired in Besiege VR (the game side
+was checked separately), and SteamVR's binding screen offered no "menu" to bind. Editing the generated
+file so both paths read `/user/hand/*/input/application_menu` is the fix tried (back the file up first;
+SteamVR reads it when the app starts, and writes a new numbered file when the app's suggestions change).
+Once a binding has been saved for the app, SteamVR uses that instead: `steamvr.vrsettings` names it
+(`steam.app.<appid>` → `hpmotioncontroller_250820_CurrentURL_openxr`, a `vr-input-workshop://<id>`
+autosave) and its file is `~/.local/share/Steam/steamapps/workshop/content/250820/<id>/*_legacy.bin`
+(JSON). An edit there works, but only on this machine: the autosave lives in the Steam Workshop, and
+reinstalling SteamVR downloaded it again over the edit. To keep the fix, save it from SteamVR's own
+binding screen (bind the menu button to the action there and save the personal binding), which
+uploads it to that autosave.
+
 ## Setup traps
 
 **OpenXR default runtime.** If the system default is Monado, Proton games start Monado, which
